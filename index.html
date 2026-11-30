@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1220">
+<title>حارس الوقت</title>
+<link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1220;--card:#1a1e33;--line:#2a2f4a;--text:#eef0ff;--mute:#9aa0c3;--accent:#7c6cff;--ok:#2ed3a2;--bad:#ff5d73}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font:16px/1.6 Cairo,system-ui,sans-serif;min-height:100vh}
+[hidden]{display:none!important}
+main{max-width:520px;margin:auto;padding:20px 16px 130px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}
+h1{font-size:24px;font-weight:800}
+.pill{font-size:13px;padding:4px 12px;border-radius:99px;background:var(--card);color:var(--mute)}
+.pill.on{color:var(--ok)}.pill.off{color:var(--bad)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;margin-bottom:14px}
+.hero{text-align:center}
+.hero.locked{border-color:var(--accent);background:linear-gradient(160deg,#2b2468,var(--card))}
+.hero.strict{border-color:var(--bad);background:linear-gradient(160deg,#5a1f3a,var(--card))}
+.time{font-size:46px;font-weight:800;direction:ltr;font-variant-numeric:tabular-nums}
+.mute{color:var(--mute);font-size:14px}
+input[type=text],input[type=password],input[type=search],input[type=number]{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:14px;padding:12px 14px;font:inherit}
+input:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{font:inherit;font-weight:600;border:0;border-radius:14px;padding:12px 16px;background:var(--accent);color:#fff;cursor:pointer;width:100%}
+button:disabled{opacity:.4;cursor:default}
+button.ghost{background:var(--bg);border:1px solid var(--line);color:var(--text)}
+button.ghost.sel{border-color:var(--accent);background:#2b2468}
+#search{margin-bottom:10px}
+.app{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line)}
+.ava{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:800;flex:none}
+.name{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.name small{display:block;color:var(--bad);font-size:12px}
+.switch{appearance:none;width:50px;height:28px;border-radius:99px;background:var(--line);position:relative;cursor:pointer;flex:none;transition:.2s}
+.switch::after{content:"";position:absolute;width:22px;height:22px;border-radius:50%;background:#fff;top:3px;right:3px;transition:.2s}
+.switch:checked{background:var(--accent)}.switch:checked::after{right:25px}
+.switch:disabled{background:var(--bad);opacity:.7;cursor:default}
+.bar{position:fixed;inset:auto 0 0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));background:rgba(15,18,32,.95);border-top:1px solid var(--line)}
+.bar button{max-width:488px;display:block;margin:auto}
+dialog{margin:auto auto 0;width:100%;max-width:520px;background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:24px 24px 0 0;padding:20px}
+dialog::backdrop{background:#000a}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0}
+.grid button{padding:10px 2px;font-size:14px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:14px 0}
+#toast{position:fixed;top:12px;left:16px;right:16px;max-width:488px;margin:auto;background:#fff;color:#111;border-radius:14px;padding:12px 16px;text-align:center;z-index:9}
+</style>
+</head>
+<body>
+<div id="toast" role="status" hidden></div>
+<main id="login" hidden>
+  <h1>🛡️ حارس الوقت</h1>
+  <p class="mute">اكتب الكود اللي صاحبك بعتهولك.</p>
+  <form id="loginForm" class="card">
+    <input id="token" type="password" placeholder="كود الدخول" autocomplete="off" required>
+    <div class="row"><button>دخول</button></div>
+  </form>
+</main>
+<main id="home" hidden>
+  <header><h1>🛡️ حارس الوقت</h1><span id="online" class="pill">...</span></header>
+  <section id="hero" class="card hero" aria-live="polite">
+    <div id="stateTitle">جاري التحميل</div>
+    <div id="time" class="time" hidden></div>
+    <div id="stateSub" class="mute"></div>
+    <div id="extend" class="row" hidden>
+      <button class="ghost" data-ext="15">+15 دقيقة</button>
+      <button class="ghost" data-ext="30">+30 دقيقة</button>
+    </div>
+  </section>
+  <input id="search" type="search" placeholder="دور على تطبيق">
+  <div id="list"></div>
+  <div class="row"><button id="logout" class="ghost">تسجيل خروج</button></div>
+  <div class="bar"><button id="open" disabled>اختار تطبيقات</button></div>
+</main>
+<dialog id="sheet">
+  <strong>تقفل لمدة قد إيه؟</strong>
+  <div class="grid" id="presets"></div>
+  <input id="minutes" type="number" inputmode="numeric" min="1" aria-label="المدة بالدقايق">
+  <label class="row"><span>الوضع الصارم<br><span class="mute">محدش يقدر يفكه قبل ما الوقت يخلص</span></span><input id="strict" type="checkbox" class="switch"></label>
+  <label class="row" id="settingsRow" hidden><span>اقفل الإعدادات كمان<br><span class="mute">عشان الصلاحيات ماتتسحبش</span></span><input id="settings" type="checkbox" class="switch" checked></label>
+  <div class="row"><button id="cancel" class="ghost">إلغاء</button><button id="confirm">اقفل</button></div>
+</dialog>
+<script>
+const API = "https://gywjciauarxzlgbjxjcv.supabase.co/functions/v1/locker";
+const $ = id => document.getElementById(id);
+let token = "", apps = [], status = null, loadedAt = 0, busy = false, timer = 0;
+const picked = new Set();
+try { token = localStorage.getItem("friendToken") || ""; } catch {}
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(t.h); t.h = setTimeout(() => t.hidden = true, 4500); }
+async function api(path, body) {
+  const r = await fetch(API + path, { method: body ? "POST" : "GET", body: body && JSON.stringify(body),
+    headers: { Authorization: "Bearer " + token, ...(body && { "Content-Type": "application/json" }) } });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401) { logout(); throw new Error("الكود غلط"); }
+  if (!r.ok) throw new Error(data.error || "حصل خطأ " + r.status);
+  return data;
+}
+function show(logged) { $("login").hidden = logged; $("home").hidden = !logged; }
+function logout() { token = ""; clearInterval(timer); try { localStorage.removeItem("friendToken"); } catch {} $("sheet").close(); show(false); }
+async function start() {
+  show(true);
+  try { apps = await api("/apps"); await refresh(); }
+  catch (e) { toast(e.message); }
+  if (!token) return;
+  clearInterval(timer); timer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 8000);
+}
+async function refresh() {
+  status = await api("/status"); loadedAt = Date.now();
+  if (!apps.length) apps = await api("/apps");
+  render();
+}
+const left = () => {
+  const s = status?.phone?.remaining_seconds;
+  return typeof s !== "number" ? null : Math.max(0, s - status.seconds_since_seen - Math.floor((Date.now() - loadedAt) / 1000));
+};
+const isLocked = () => !!status?.phone?.locked && left() !== 0;
+function renderHero() {
+  if (!status) return;
+  const on = status.online, locked = isLocked(), strict = locked && status.phone.strict, s = left();
+  $("online").textContent = on ? "● متصل" : "● مش متصل"; $("online").className = "pill " + (on ? "on" : "off");
+  $("hero").className = "card hero" + (strict ? " strict" : locked ? " locked" : "");
+  $("stateTitle").textContent = strict ? "🔒 الوضع الصارم شغال" : locked ? "⏳ فيه تطبيقات مقفولة" : "✨ مفيش حاجة مقفولة";
+  $("time").hidden = !(locked && s !== null);
+  if (s !== null) $("time").textContent = [s / 3600, s % 3600 / 60, s % 60].map(n => String(Math.floor(n)).padStart(2, "0")).join(":");
+  const last = status.recent_commands.find(c => c.type === "lock" && c.status === "done");
+  const who = last?.source === "friend" ? "من الموقع" : "من الإيجنت";
+  $("stateSub").textContent = !on ? "دي آخر حالة وصلت من الموبايل" : locked ? status.phone.blocked.length + " تطبيق" + (last ? " · آخر أمر قفل " + who : "") : "اختار من تحت واقفل";
+  $("extend").hidden = !(locked && s !== null);
+}
+function render() {
+  renderHero();
+  const blocked = new Set(isLocked() ? status.phone.blocked : []);
+  const q = $("search").value.trim().toLowerCase();
+  const focused = document.activeElement?.dataset?.pkg;
+  $("list").replaceChildren(...apps
+    .filter(a => (a.label + a.package).toLowerCase().includes(q))
+    .sort((a, b) => blocked.has(b.package) - blocked.has(a.package) || a.label.localeCompare(b.label))
+    .map(a => {
+      const row = document.createElement("label"); row.className = "app";
+      const ava = document.createElement("span"); ava.className = "ava"; ava.textContent = [...a.label][0] || "?";
+      ava.style.background = `hsl(${[...a.package].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 0)} 45% 38%)`;
+      const name = document.createElement("span"); name.className = "name"; name.textContent = a.label;
+      if (blocked.has(a.package)) { const t = document.createElement("small"); t.textContent = "مقفول دلوقتي"; name.append(t); picked.delete(a.package); }
+      const sw = document.createElement("input"); sw.type = "checkbox"; sw.className = "switch"; sw.dataset.pkg = a.package;
+      sw.disabled = blocked.has(a.package); sw.checked = sw.disabled || picked.has(a.package);
+      sw.onchange = () => { sw.checked ? picked.add(a.package) : picked.delete(a.package); renderButton(); };
+      row.append(ava, name, sw); return row;
+    }));
+  if (focused) document.querySelector(`[data-pkg="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  renderButton();
+}
+function renderButton() {
+  $("open").disabled = busy || !picked.size || !status?.online;
+  $("open").textContent = busy ? "بيتنفذ على الموبايل..." : !status?.online ? "الموبايل مش متصل" : picked.size ? `اقفل ${picked.size} تطبيق` : "اختار تطبيقات";
+}
+// يستنى الموبايل يأكد التنفيذ
+async function send(path, body) {
+  busy = true; renderButton();
+  try {
+    const { id } = await api(path, body);
+    let c;
+    for (let i = 0; i < 20; i++) {
+      await new Promise(r => setTimeout(r, 2000));
+      c = await api("/commands/" + id);
+      if (c.status !== "pending") break;
+    }
+    if (c.status === "done") { toast("تم ✅"); if (path === "/lock") picked.clear(); }
+    else toast(c.status === "pending" ? "الموبايل لسه ماستلمش الأمر" : "ماتنفذش: " + c.message);
+    await refresh();
+  } catch (e) { toast(e.message); }
+  finally { busy = false; renderButton(); }
+}
+function choose(m) { $("minutes").value = m; for (const b of $("presets").children) b.classList.toggle("sel", +b.dataset.m === +m); }
+for (const [m, t] of [[15, "ربع ساعة"], [30, "نص ساعة"], [60, "ساعة"], [120, "ساعتين"]]) {
+  const b = document.createElement("button"); b.className = "ghost"; b.textContent = t; b.dataset.m = m; b.onclick = () => choose(m); $("presets").append(b);
+}
+$("minutes").oninput = e => choose(e.target.value);
+$("strict").onchange = e => { $("settingsRow").hidden = !e.target.checked; };
+$("open").onclick = () => { choose(30); $("strict").checked = false; $("settingsRow").hidden = true; $("minutes").max = status.max_minutes; $("sheet").showModal(); };
+$("cancel").onclick = () => $("sheet").close();
+$("confirm").onclick = () => {
+  const minutes = Number($("minutes").value), strict = $("strict").checked;
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > status.max_minutes) return alert(`المدة من 1 لـ ${status.max_minutes} دقيقة`);
+  if (strict && !confirm(`وضع صارم ${minutes} دقيقة، ومفيش رجوع. متأكد؟`)) return;
+  $("sheet").close();
+  send("/lock", { packages: [...picked], minutes, strict, block_settings: $("settings").checked });
+};
+document.querySelectorAll("[data-ext]").forEach(b => b.onclick = () => {
+  if (!busy && confirm(`تزود ${b.dataset.ext} دقيقة؟`)) send("/extend", { minutes: +b.dataset.ext });
+});
+$("search").oninput = render;
+$("logout").onclick = logout;
+$("loginForm").onsubmit = e => { e.preventDefault(); token = $("token").value.trim(); try { localStorage.setItem("friendToken", token); } catch {} $("token").value = ""; start(); };
+setInterval(renderHero, 1000);
+token ? start() : show(false);
+</script>
+</body>
+</html>
