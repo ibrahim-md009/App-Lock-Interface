@@ -67,6 +67,7 @@ dialog::backdrop{background:#000a}
       <button class="ghost" data-ext="15">+15 دقيقة</button>
       <button class="ghost" data-ext="30">+30 دقيقة</button>
     </div>
+    <div id="sosRow" class="row" hidden><button id="sos" class="ghost">🚨 فك طارئ</button></div>
   </section>
   <input id="search" type="search" placeholder="دور على تطبيق">
   <div id="list"></div>
@@ -128,6 +129,7 @@ function renderHero() {
   const who = last?.source === "friend" ? "من الموقع" : "من الإيجنت";
   $("stateSub").textContent = !on ? "دي آخر حالة وصلت من الموبايل" : locked ? status.phone.blocked.length + " تطبيق" + (last ? " · آخر أمر قفل " + who : "") : "اختار من تحت واقفل";
   $("extend").hidden = !(locked && s !== null);
+  $("sosRow").hidden = !locked;
 }
 function render() {
   renderHero();
@@ -190,6 +192,11 @@ $("confirm").onclick = () => {
 document.querySelectorAll("[data-ext]").forEach(b => b.onclick = () => {
   if (!busy && confirm(`تزود ${b.dataset.ext} دقيقة؟`)) send("/extend", { minutes: +b.dataset.ext });
 });
+$("sos").onclick = () => {
+  if (busy) return;
+  const reason = prompt("إيه الطارئ؟ هيتفك كل القفل (مرتين بس في اليوم)");
+  if (reason !== null) send("/unlock", { emergency: true, reason });
+};
 $("search").oninput = render;
 $("logout").onclick = logout;
 $("loginForm").onsubmit = e => { e.preventDefault(); token = $("token").value.trim(); try { localStorage.setItem("friendToken", token); } catch {} $("token").value = ""; start(); };
