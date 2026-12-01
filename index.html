@@ -29,6 +29,14 @@ button:disabled{opacity:.4;cursor:default}
 button.ghost{background:var(--bg);border:1px solid var(--line);color:var(--text)}
 button.ghost.sel{border-color:var(--accent);background:#2b2468}
 #search{margin-bottom:10px}
+nav{display:flex;gap:8px;margin-bottom:12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.chips button{width:auto;padding:8px 14px;font-size:14px;direction:ltr}
+.inline{display:flex;gap:8px}.inline button{width:auto}
+.ltr{direction:ltr;text-align:right}
+input[type=time]{width:100%;background:var(--bg);border:1px solid var(--line);color:var(--text);border-radius:14px;padding:10px;font:inherit;color-scheme:dark}
+.badge{font-size:12px;padding:2px 10px;border-radius:99px;background:#5a1f3a}
+.card .row:last-child{margin-bottom:0}
 .app{display:flex;align-items:center;gap:12px;padding:10px 4px;border-bottom:1px solid var(--line)}
 .ava{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-weight:800;flex:none}
 .name{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
@@ -69,8 +77,25 @@ dialog::backdrop{background:#000a}
     </div>
     <div id="sosRow" class="row" hidden><button id="sos" class="ghost">🚨 فك طارئ</button></div>
   </section>
-  <input id="search" type="search" placeholder="دور على تطبيق">
-  <div id="list"></div>
+  <nav>
+    <button class="ghost sel" data-tab="apps">التطبيقات</button>
+    <button class="ghost" data-tab="sites">المواقع</button>
+    <button class="ghost" data-tab="plans">الجداول</button>
+  </nav>
+  <section id="tab-apps">
+    <input id="search" type="search" placeholder="دور على تطبيق">
+    <div id="list"></div>
+  </section>
+  <section id="tab-sites" hidden>
+    <p class="mute">المواقع بتتقفل في Chrome، والمتصفحات التانية بتتقفل معاها.</p>
+    <form id="siteForm" class="inline"><input id="site" type="text" class="ltr" placeholder="facebook.com" autocapitalize="off" autocomplete="off"><button>إضافة</button></form>
+    <div id="chips" class="chips"></div>
+    <div id="siteList"></div>
+  </section>
+  <section id="tab-plans" hidden>
+    <div id="plans"></div>
+    <button id="newPlan">+ جدول جديد</button>
+  </section>
   <div class="row"><button id="logout" class="ghost">تسجيل خروج</button></div>
   <div class="bar"><button id="open" disabled>اختار تطبيقات</button></div>
 </main>
@@ -82,11 +107,24 @@ dialog::backdrop{background:#000a}
   <label class="row" id="settingsRow" hidden><span>اقفل الإعدادات كمان<br><span class="mute">عشان الصلاحيات ماتتسحبش</span></span><input id="settings" type="checkbox" class="switch" checked></label>
   <div class="row"><button id="cancel" class="ghost">إلغاء</button><button id="confirm">اقفل</button></div>
 </dialog>
+<dialog id="planSheet">
+  <strong>جدول جديد</strong>
+  <p id="planTargets" class="mute"></p>
+  <input id="planName" type="text" maxlength="40" placeholder="الاسم (مثلاً: النوم)">
+  <div class="chips" id="days"></div>
+  <div class="inline"><label style="flex:1">من<input id="from" type="time" value="23:00"></label><label style="flex:1">لحد<input id="to" type="time" value="02:00"></label></div>
+  <label class="row"><span>الوضع الصارم<br><span class="mute">الفترة الشغالة مايتفكش منها غير بالطوارئ</span></span><input id="planStrict" type="checkbox" class="switch"></label>
+  <label class="row"><span>اقفل الإعدادات في الصارم</span><input id="planSettings" type="checkbox" class="switch" checked></label>
+  <div class="row"><button id="planCancel" class="ghost">إلغاء</button><button id="planSave">حفظ</button></div>
+</dialog>
 <script>
 const API = "https://gywjciauarxzlgbjxjcv.supabase.co/functions/v1/locker";
 const $ = id => document.getElementById(id);
 let token = "", apps = [], status = null, loadedAt = 0, busy = false, timer = 0;
-const picked = new Set();
+const picked = new Set(), sites = new Set();
+let plans = [];
+const DAYS = [["sat","السبت"],["sun","الأحد"],["mon","الاثنين"],["tue","الثلاثاء"],["wed","الأربعاء"],["thu","الخميس"],["fri","الجمعة"]];
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 try { token = localStorage.getItem("friendToken") || ""; } catch {}
 
 function toast(msg) { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(t.h); t.h = setTimeout(() => t.hidden = true, 4500); }
@@ -99,7 +137,7 @@ async function api(path, body) {
   return data;
 }
 function show(logged) { $("login").hidden = logged; $("home").hidden = !logged; }
-function logout() { token = ""; clearInterval(timer); try { localStorage.removeItem("friendToken"); } catch {} $("sheet").close(); show(false); }
+function logout() { token = ""; clearInterval(timer); try { localStorage.removeItem("friendToken"); } catch {} $("sheet").close(); $("planSheet").close(); show(false); }
 async function start() {
   show(true);
   try { apps = await api("/apps"); await refresh(); }
@@ -108,7 +146,7 @@ async function start() {
   clearInterval(timer); timer = setInterval(() => { if (!document.hidden) refresh().catch(() => {}); }, 8000);
 }
 async function refresh() {
-  status = await api("/status"); loadedAt = Date.now();
+  [status, plans] = await Promise.all([api("/status"), api("/schedules")]); loadedAt = Date.now();
   if (!apps.length) apps = await api("/apps");
   render();
 }
@@ -122,13 +160,17 @@ function renderHero() {
   const on = status.online, locked = isLocked(), strict = locked && status.phone.strict, s = left();
   $("online").textContent = on ? "● متصل" : "● مش متصل"; $("online").className = "pill " + (on ? "on" : "off");
   $("hero").className = "card hero" + (strict ? " strict" : locked ? " locked" : "");
-  $("stateTitle").textContent = strict ? "🔒 الوضع الصارم شغال" : locked ? "⏳ فيه تطبيقات مقفولة" : "✨ مفيش حاجة مقفولة";
+  $("stateTitle").textContent = strict ? "🔒 الوضع الصارم شغال" : locked ? "⏳ فيه قفل شغال" : "✨ مفيش حاجة مقفولة";
   $("time").hidden = !(locked && s !== null);
   if (s !== null) $("time").textContent = [s / 3600, s % 3600 / 60, s % 60].map(n => String(Math.floor(n)).padStart(2, "0")).join(":");
   const last = status.recent_commands.find(c => c.type === "lock" && c.status === "done");
   const who = last?.source === "friend" ? "من الموقع" : "من الإيجنت";
-  $("stateSub").textContent = !on ? "دي آخر حالة وصلت من الموبايل" : locked ? status.phone.blocked.length + " تطبيق" + (last ? " · آخر أمر قفل " + who : "") : "اختار من تحت واقفل";
-  $("extend").hidden = !(locked && s !== null);
+  const names = status.phone.active_schedules || [];
+  $("stateSub").textContent = !on ? "دي آخر حالة وصلت من الموبايل" : !locked ? "اختار من تحت واقفل" :
+    `${status.phone.blocked.length} تطبيق · ${(status.phone.sites || []).length} موقع` +
+    (names.length ? " · جدول: " + names.join("، ") : last ? " · آخر أمر قفل " + who : "");
+  const session = status.phone.session || status.phone;
+  $("extend").hidden = !(locked && session.locked && typeof session.remaining_seconds === "number");
   $("sosRow").hidden = !locked;
 }
 function render() {
@@ -151,11 +193,49 @@ function render() {
       row.append(ava, name, sw); return row;
     }));
   if (focused) document.querySelector(`[data-pkg="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  renderSites();
+  renderPlans();
   renderButton();
 }
+function addSite(raw) {
+  const h = raw.trim().toLowerCase().replace(/^[a-z]+:\/\//, "").split(/[\/?#:]/)[0].replace(/^www\./, "");
+  if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(h)) return toast("اكتب عنوان صح زي facebook.com");
+  sites.add(h); $("site").value = ""; render();
+}
+function renderSites() {
+  const blocked = new Set(isLocked() ? status.phone.sites || [] : []);
+  blocked.forEach(h => sites.delete(h));
+  $("chips").replaceChildren(...["facebook.com", "youtube.com", "instagram.com", "tiktok.com", "x.com", "reddit.com"]
+    .filter(h => !sites.has(h) && !blocked.has(h))
+    .map(h => el("button", { className: "ghost", type: "button", textContent: "+ " + h, onclick: () => addSite(h) })));
+  $("siteList").replaceChildren(...[...blocked, ...sites].map(h => {
+    const name = el("span", { className: "name" }, h);
+    if (blocked.has(h)) name.append(el("small", { textContent: "مقفول دلوقتي" }));
+    const sw = el("input", { type: "checkbox", className: "switch", checked: true, disabled: blocked.has(h), onchange: () => { sites.delete(h); render(); } });
+    return el("label", { className: "app" }, name, sw);
+  }));
+}
+const appName = p => apps.find(a => a.package === p)?.label || p;
+function renderPlans() {
+  const rows = plans.map(p => {
+    const card = el("div", { className: "card" },
+      el("strong", { textContent: p.name + " " }), ...(p.strict ? [el("span", { className: "badge", textContent: "صارم" })] : []),
+      el("div", { textContent: `من ${p.start} لحد ${p.end}` }),
+      el("div", { className: "mute", textContent: DAYS.filter(d => p.days.includes(d[0])).map(d => d[1]).join("، ") }),
+      el("div", { className: "mute", textContent: [...p.packages.map(appName), ...p.sites].join("، ") }),
+      el("div", { className: "mute", textContent: (p.on_phone ? "✓ وصل الموبايل" : "لسه ماوصلش الموبايل") + (p.source === "friend" ? " · من الموقع" : " · من الإيجنت") }));
+    if (p.source === "friend") card.append(el("div", { className: "row" }, el("button", { className: "ghost", textContent: "مسح", onclick: async () => {
+      if (!confirm(`تمسح جدول "${p.name}"؟`)) return;
+      try { await api(`/schedules/${p.id}/delete`, {}); await refresh(); } catch (e) { toast(e.message); }
+    } })));
+    return card;
+  });
+  $("plans").replaceChildren(...(rows.length ? rows : [el("p", { className: "mute row", textContent: "مفيش جداول لسه. اختار تطبيقات أو مواقع وبعدين اعمل جدول." })]));
+}
+const count = () => picked.size + sites.size;
 function renderButton() {
-  $("open").disabled = busy || !picked.size || !status?.online;
-  $("open").textContent = busy ? "بيتنفذ على الموبايل..." : !status?.online ? "الموبايل مش متصل" : picked.size ? `اقفل ${picked.size} تطبيق` : "اختار تطبيقات";
+  $("open").disabled = busy || !count() || !status?.online;
+  $("open").textContent = busy ? "بيتنفذ على الموبايل..." : !status?.online ? "الموبايل مش متصل" : count() ? `اقفل دلوقتي (${count()})` : "اختار تطبيقات أو مواقع";
 }
 // يستنى الموبايل يأكد التنفيذ
 async function send(path, body) {
@@ -168,7 +248,7 @@ async function send(path, body) {
       c = await api("/commands/" + id);
       if (c.status !== "pending") break;
     }
-    if (c.status === "done") { toast("تم ✅"); if (path === "/lock") picked.clear(); }
+    if (c.status === "done") { toast("تم ✅"); if (path === "/lock") { picked.clear(); sites.clear(); } }
     else toast(c.status === "pending" ? "الموبايل لسه ماستلمش الأمر" : "ماتنفذش: " + c.message);
     await refresh();
   } catch (e) { toast(e.message); }
@@ -187,7 +267,7 @@ $("confirm").onclick = () => {
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > status.max_minutes) return alert(`المدة من 1 لـ ${status.max_minutes} دقيقة`);
   if (strict && !confirm(`وضع صارم ${minutes} دقيقة، ومفيش رجوع. متأكد؟`)) return;
   $("sheet").close();
-  send("/lock", { packages: [...picked], minutes, strict, block_settings: $("settings").checked });
+  send("/lock", { packages: [...picked], sites: [...sites], minutes, strict, block_settings: $("settings").checked });
 };
 document.querySelectorAll("[data-ext]").forEach(b => b.onclick = () => {
   if (!busy && confirm(`تزود ${b.dataset.ext} دقيقة؟`)) send("/extend", { minutes: +b.dataset.ext });
@@ -198,6 +278,30 @@ $("sos").onclick = () => {
   if (reason !== null) send("/unlock", { emergency: true, reason });
 };
 $("search").oninput = render;
+$("siteForm").onsubmit = e => { e.preventDefault(); addSite($("site").value); };
+document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("[data-tab]").forEach(x => { x.classList.toggle("sel", x === b); $("tab-" + x.dataset.tab).hidden = x !== b; });
+});
+for (const [id, label] of DAYS) $("days").append(el("button", { type: "button", className: "ghost sel", textContent: label, value: id, onclick: e => e.target.classList.toggle("sel") }));
+$("newPlan").onclick = () => {
+  if (!count()) return toast("اختار الأول التطبيقات أو المواقع من التبويبات");
+  $("planTargets").textContent = [...[...picked].map(appName), ...sites].join("، ");
+  $("planSheet").showModal();
+};
+$("planCancel").onclick = () => $("planSheet").close();
+$("planSave").onclick = async () => {
+  const body = { name: $("planName").value.trim(), days: [...$("days").querySelectorAll(".sel")].map(b => b.value),
+    start: $("from").value, end: $("to").value, strict: $("planStrict").checked, block_settings: $("planSettings").checked,
+    packages: [...picked], sites: [...sites] };
+  if (body.strict && !confirm("جدول صارم بيتكرر كل أسبوع في الأيام دي. متأكد؟")) return;
+  $("planSave").disabled = true;
+  try {
+    await api("/schedules", body);
+    $("planSheet").close(); $("planName").value = ""; picked.clear(); sites.clear();
+    toast("الجدول اتحفظ ✅"); await refresh();
+  } catch (e) { alert(e.message); }
+  finally { $("planSave").disabled = false; }
+};
 $("logout").onclick = logout;
 $("loginForm").onsubmit = e => { e.preventDefault(); token = $("token").value.trim(); try { localStorage.setItem("friendToken", token); } catch {} $("token").value = ""; start(); };
 setInterval(renderHero, 1000);
